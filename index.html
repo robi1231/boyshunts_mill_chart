@@ -351,6 +351,15 @@
 
         const INVALID_NAME = /[.$#\[\]\/]/;
 
+        // User purono tarikh edit korte parbe na (Admin parbe)
+        function blockPastEdit(dateStr) {
+            if (!isAdmin && dateStr < nowStr()) {
+                alert("Purono tarikh user edit korte parbe na! Doya kore Admin ke inform korun.");
+                return true;
+            }
+            return false;
+        }
+
         window.renderAll = function() {
             applyAdminVisibility();
             renderUserList();
@@ -625,6 +634,7 @@
         }
 
         window.toggleDailyMeal = function(name, type, dateStr) {
+            if (blockPastEdit(dateStr)) return;
             if (isMillOff(name, dateStr)) {
                 alert("Ei member-er ei tarikhe mill off kora ache!");
                 return;
@@ -651,6 +661,7 @@
 
         // Custom modal triggers for '+' button
         window.openCustomMealModal = function(name, type, dateStr, currentVal) {
+            if (blockPastEdit(dateStr)) return;
             if (isMillOff(name, dateStr)) {
                 alert("Ei member-er ei tarikhe mill off kora ache!");
                 return;
@@ -701,6 +712,7 @@
         }
 
         window.toggleMillOff = function(name, dateStr) {
+            if (blockPastEdit(dateStr)) return;
             if (!isAdmin && !userMillOffAllowed) {
                 alert("Admin ekhon Mill Off bondho rekheche.");
                 return;
@@ -946,6 +958,10 @@
         }
 
         window.addOffToken = function() {
+            if (!isAdmin && selectedDatesList.some(d => d < nowStr())) {
+                alert("Purono tarikh user edit korte parbe na! Doya kore Admin ke inform korun.");
+                return;
+            }
             const name = document.getElementById('offMemberSelect').value;
             selectedDatesList.forEach(dateStr => {
                 if (!offTokens.some(t => t.name === name && t.date === dateStr)) {
@@ -997,7 +1013,104 @@
         }
 
         window.printDateWiseReport = function() {
-            window.print();
+            if (!isAdmin) return;
+            const selectedMonth = document.getElementById('adminReportMonthSelect').value || thisMonth;
+            const [sYear, sMonth] = selectedMonth.split('-');
+            const daysInMonth = new Date(Number(sYear), Number(sMonth), 0).getDate();
+            const wdNames = ['রবিবার', 'সোমবার', 'মঙ্গলবার', 'বুধবার', 'বৃহস্পতিবার', 'শুক্রবার', 'শনিবার'];
+            const monthNames = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+
+            const cellHTML = (v) => v > 0
+                ? `<td class="p">${v === 1 ? 'P' : v}</td>`
+                : `<td class="f">F</td>`;
+
+            let offCount = members.map(() => 0);
+            let colTotals = members.map(() => ({ d: 0, r: 0 }));
+            let grand = 0, rows = '';
+
+            for (let day = 1; day <= daysInMonth; day++) {
+                const dateStr = `${sYear}-${sMonth}-${String(day).padStart(2, '0')}`;
+                const wd = wdNames[new Date(Number(sYear), Number(sMonth) - 1, day).getDay()];
+                let rowTotal = 0, cells = '';
+                members.forEach((m, i) => {
+                    const s = getMealStatus(m, dateStr);
+                    if (s.isOff) {
+                        offCount[i]++;
+                        cells += `<td class="off" colspan="2">OFF</td>`;
+                    } else {
+                        colTotals[i].d += s.dujurVal;
+                        colTotals[i].r += s.ratVal;
+                        rowTotal += s.userTotalMill;
+                        cells += cellHTML(s.dujurVal) + cellHTML(s.ratVal);
+                    }
+                });
+                grand += rowTotal;
+                rows += `<tr><td class="dt">${dateStr}</td><td class="dy">${wd}</td>${cells}<td class="tot">${rowTotal}</td></tr>`;
+            }
+
+            const totalOff = offCount.reduce((a, b) => a + b, 0);
+            const headNames = members.map(m => `<th colspan="2">${m}</th>`).join('');
+            const headSub = members.map(() => `<th class="sub">Dupur</th><th class="sub">Rat</th>`).join('');
+            const totRow = colTotals.map(c => `<td>${c.d}</td><td>${c.r}</td>`).join('');
+            const offRow = offCount.map(c => `<td colspan="2">${c}</td>`).join('');
+            const gen = new Date().toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true });
+
+            const html = `<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Mill Report ${selectedMonth}</title>
+            <style>
+                *{box-sizing:border-box}
+                body{font-family:Arial,'Noto Sans Bengali',sans-serif;margin:0;padding:18px;color:#1e293b;font-size:11px}
+                .hd{background:linear-gradient(90deg,#4338ca,#6d5ce7);color:#fff;border-radius:12px;padding:16px 20px;display:flex;justify-content:space-between;align-items:center;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+                .hd h1{margin:0;font-size:22px}.hd p{margin:4px 0 0;font-size:11px;opacity:.9}
+                .gt{background:rgba(255,255,255,.2);border-radius:10px;padding:8px 18px;text-align:center}
+                .gt small{display:block;font-size:9px;letter-spacing:1px}.gt b{font-size:22px}
+                .stats{display:flex;gap:10px;margin:12px 0}
+                .stats div{flex:1;border:1px solid #cbd5e1;border-radius:8px;padding:7px 12px;display:flex;justify-content:space-between;font-weight:600;color:#475569}
+                .stats b{color:#4338ca;font-size:14px}
+                .lg{display:flex;gap:14px;margin-bottom:8px;font-weight:600;font-size:10px;align-items:center}
+                .lg span i{display:inline-block;width:14px;height:14px;border-radius:3px;text-align:center;font-style:normal;font-weight:bold;margin-right:4px;line-height:14px}
+                table{width:100%;border-collapse:collapse;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+                th,td{border:1px solid #cbd5e1;text-align:center;padding:4px 2px}
+                thead th{background:#4338ca;color:#fff}
+                th.sub{background:#6366f1;font-size:9px}
+                td.dt{font-weight:bold;text-align:left;padding-left:6px;white-space:nowrap}
+                td.dy{font-weight:600;color:#475569;white-space:nowrap}
+                td.p{background:#d1fae5;color:#059669;font-weight:bold}
+                td.f{background:#fee2e2;color:#e11d48;font-weight:bold}
+                td.off{background:#fef3c7;color:#b45309;font-weight:bold}
+                td.tot{background:#eef2ff;color:#4338ca;font-weight:bold}
+                tfoot td{background:#e0e7ff;font-weight:bold;color:#3730a3}
+                .ft{display:flex;justify-content:space-between;margin-top:10px;color:#94a3b8;font-size:9px}
+                tr{page-break-inside:avoid}
+            </style></head><body>
+            <div class="hd"><div><h1>Mill Report</h1><p>${monthNames[Number(sMonth) - 1]} ${sYear} &middot; Date-wise mill report</p></div>
+                <div class="gt"><small>MASER GRAND TOTAL</small><b>${grand} Mill</b></div></div>
+            <div class="stats">
+                <div>Total Member <b>${members.length}</b></div>
+                <div>Mase Din <b>${daysInMonth}</b></div>
+                <div>Total Off Din <b>${totalOff}</b></div>
+            </div>
+            <div class="lg">
+                <span><i style="background:#d1fae5;color:#059669">P</i>Kheyeche</span>
+                <span><i style="background:#fee2e2;color:#e11d48">F</i>Khai nai</span>
+                <span><i style="background:#fef3c7;color:#b45309;width:26px">OFF</i>Mill Off chilo</span>
+            </div>
+            <table>
+                <thead><tr><th rowspan="2">তারিখ</th><th rowspan="2">বার</th>${headNames}<th rowspan="2">Total</th></tr><tr>${headSub}</tr></thead>
+                <tbody>${rows}</tbody>
+                <tfoot>
+                    <tr><td colspan="2">Total Mill</td>${totRow}<td>${grand}</td></tr>
+                    <tr><td colspan="2">Off Din</td>${offRow}<td>${totalOff}</td></tr>
+                </tfoot>
+            </table>
+            <div class="ft"><span>Generated: ${gen}</span><span>Mill Dashboard System</span></div>
+            </body></html>`;
+
+            const w = window.open('', '_blank');
+            if (!w) { alert("Popup block hoyeche, popup allow korun!"); return; }
+            w.document.write(html);
+            w.document.close();
+            w.focus();
+            setTimeout(() => w.print(), 400);
         }
 
         window.closeAdminReportModal = function() {
